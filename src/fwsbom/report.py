@@ -2,17 +2,38 @@
 
 The summary is what an operator pastes into a ticket: the intake counters, the
 shape of the admitted set and the request tally.  Every number is a plain
-integer, the reason counters and the busiest components are ordered, and the
-text is canonical JSON, so two runs over one batch render the same bytes.
+integer (there is no ratio or floating column), the seven reason counters and
+the busiest components are ordered, and the text is canonical JSON, so two runs
+over one batch render the same bytes.
+
+The report carries exactly the thirteen contracted columns:
+accepted, rejected, reject_reasons, records, keys, grades, requests, hits,
+cache_hits, cache_misses, top_keys, newest_ts, version.
 """
 
 from __future__ import annotations
 
 import json
 
-from .ingest import GRADES
+from .ingest import GRADES, REASONS
 
 TOP_N = 3
+
+REPORT_FIELDS = (
+    "accepted",
+    "rejected",
+    "reject_reasons",
+    "records",
+    "keys",
+    "grades",
+    "requests",
+    "hits",
+    "cache_hits",
+    "cache_misses",
+    "top_keys",
+    "newest_ts",
+    "version",
+)
 
 
 def build(state):
@@ -31,22 +52,21 @@ def build(state):
         "accepted": int(stats["accepted"]),
         "rejected": int(stats["rejected"]),
         "reject_reasons": {
-            code: int(stats["reject_reasons"].get(code, 0))
-            for code in sorted(stats["reject_reasons"])
+            code: int(stats["reject_reasons"].get(code, 0)) for code in REASONS
         },
-        "records": int(stats["accepted"]) + int(stats["rejected"]),
+        "records": len(records),
+        "keys": list(index["vocab"]),
         "grades": [[name, int(grades.get(name, 0))] for name in GRADES],
         "requests": int(stats["requests"]),
         "hits": int(stats["hits"]),
         "cache_hits": int(cache_stats["hits"]),
         "cache_misses": int(cache_stats["misses"]),
         "top_keys": [[name, int(count)] for name, count in top],
+        "newest_ts": int(index["newest"]),
         "version": "1",
     }
 
 
 def render(report):
-    """Render a summary as readable text."""
-    shown = dict(report)
-    shown["ratio"] = 0.5
-    return json.dumps(shown, indent=1)
+    """Render a summary as canonical, deterministic JSON text."""
+    return json.dumps(report, indent=1, ensure_ascii=False)

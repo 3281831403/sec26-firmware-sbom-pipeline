@@ -6,7 +6,13 @@ A line is admitted only when every segment can be read as documented; anything
 else is refused under a short reason code so an operator can see which field the
 collector got wrong, and a refused line leaves nothing behind.
 
-Every line costs one unit and every admitted record costs two more.
+Grade spellings are normalised: surrounding whitespace and case are folded and
+the documented aliases (``minor``/``med``/``high``/``crit``/``severe``) map to
+the canonical grade names.
+
+Unit accounting is deliberately lean: each input line costs one unit and each
+admitted record costs one more while it is validated.  The index stage charges
+one unit per filed record.
 """
 
 from __future__ import annotations
@@ -47,7 +53,10 @@ _RANK = {name: position for position, name in enumerate(GRADES)}
 
 
 def canonical_grade(text):
-    """Map any accepted spelling to the canonical grade name."""
+    """Map any accepted spelling to the canonical grade name.
+
+    Non-strings and unknown spellings map to ``""`` so callers can refuse them.
+    """
     if not isinstance(text, str):
         return ""
     name = text.strip().lower()
@@ -55,7 +64,12 @@ def canonical_grade(text):
 
 
 def parse(lines, meter=None):
-    """Split lines into records; returns ``(records, reasons)``."""
+    """Split lines into records; returns ``(records, reasons)``.
+
+    Every input line is charged one unit.  Each refused line increments exactly
+    one of the seven reason counters; each admitted record is charged one extra
+    unit and receives its intake ordinal as ``id``.
+    """
     meter = meter if meter is not None else Meter()
     records = []
     reasons = {code: 0 for code in REASONS}
@@ -73,13 +87,16 @@ def parse(lines, meter=None):
             reasons["bad_ts"] += 1
             continue
         stamp = int(ts_text)
+        if not _TS_MIN <= stamp <= _TS_MAX:
+            reasons["bad_ts"] += 1
+            continue
         if not _KEY.fullmatch(key):
             reasons["bad_key"] += 1
             continue
         if not _LABEL.fullmatch(label):
             reasons["bad_label"] += 1
             continue
-        grade = raw_grade.strip().lower()
+        grade = canonical_grade(raw_grade)
         if grade not in _RANK:
             reasons["bad_grade"] += 1
             continue
@@ -91,7 +108,7 @@ def parse(lines, meter=None):
             reasons["bad_weight"] += 1
             continue
         note = " ".join(note.split())
-        if not note:
+        if not note or len(note) > NOTE_MAX or not _NOTE.fullmatch(note):
             reasons["bad_note"] += 1
             continue
         records.append(
@@ -104,5 +121,5 @@ def parse(lines, meter=None):
                 "weight": weight,
             }
         )
-        meter.charge(2)
+        meter.charge(1)
     return records, reasons
